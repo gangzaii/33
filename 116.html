@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SKU扫码点货系统(支持Code 128)</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            max-width: 100%;
+            overflow-x: hidden;
+        }
+        .header {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            gap: 10px;
+        }
+        .scan-input {
+            padding: 8px;
+            font-size: 16px;
+            width: 100%;
+            max-width: 300px;
+            box-sizing: border-box;
+        }
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            margin-bottom: 20px;
+            overflow-x: auto;
+            display: block;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+            min-width: 80px;
+        }
+        th {
+            background-color: #f2f2f2;
+            position: sticky;
+            top: 0;
+        }
+        tr:nth-child(even) {
+            background-color: #f9f9f9;
+        }
+        .less {
+            background-color: #ffcccc;
+        }
+        .more {
+            background-color: #ccffcc;
+        }
+        .buttons {
+            margin-top: 20px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        button {
+            padding: 10px 15px;
+            cursor: pointer;
+            border: none;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        .add-row-btn {
+            background-color: #4CAF50;
+            color: white;
+        }
+        .delete-row-btn {
+            background-color: #f44336;
+            color: white;
+        }
+        .finish-btn {
+            background-color: #2196F3;
+            color: white;
+        }
+        .export-btn {
+            background-color: #ff9800;
+            color: white;
+        }
+        .clear-btn {
+            background-color: #9e9e9e;
+            color: white;
+        }
+        .batch-delete-btn {
+            background-color: #e91e63;
+            color: white;
+        }
+        .checkbox-cell {
+            width: 30px;
+            text-align: center;
+        }
+        .error {
+            border: 1px solid red;
+        }
+        .toast {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            padding: 12px 20px;
+            background-color: #4CAF50;
+            color: white;
+            border-radius: 4px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+            z-index: 1000;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+        .camera-btn {
+            background-color: #9c27b0;
+            color: white;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        #qrScannerContainer {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: white;
+            z-index: 1000;
+            flex-direction: column;
+        }
+        #qrScanner {
+            width: 100%;
+            height: 80%;
+            margin: 0 auto;
+        }
+        #closeScannerBtn {
+            padding: 15px;
+            width: 100%;
+            background: #f44336;
+            color: white;
+            border: none;
+            font-size: 16px;
+        }
+        @media (max-width: 600px) {
+            .header {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+            .scan-input {
+                width: 100%;
+            }
+            .buttons {
+                flex-direction: column;
+            }
+            button {
+                width: 100%;
+            }
+            #qrScanner {
+                height: 70%;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>SKU扫码点货系统(Code 128)</h1>
+        <div style="display: flex; align-items: center; gap: 10px;">
+            <input type="text" class="scan-input" placeholder="请用扫码枪扫描SKU" autofocus>
+            <button id="cameraScanBtn" class="camera-btn">
+                <span style="font-size: 1.2em;">📷</span> 摄像头扫码
+            </button>
+        </div>
+    </div>
+
+    <div>
+        <button id="importBtn">导入表格</button>
+        <input type="file" id="fileInput" style="display: none;" accept=".xlsx, .xls, .csv">
+    </div>
+
+    <table id="skuTable">
+        <thead>
+            <tr>
+                <th class="checkbox-cell"><input type="checkbox" id="selectAll"></th>
+                <th>序号</th>
+                <th>SKU代码</th>
+                <th>数量</th>
+                <th>实际扫描数量</th>
+                <th>操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            <!-- 数据行将通过JavaScript动态添加 -->
+        </tbody>
+    </table>
+
+    <div class="buttons">
+        <button class="add-row-btn" id="addRowBtn">添加行</button>
+        <button class="batch-delete-btn" id="batchDeleteBtn">批量删除</button>
+        <button class="clear-btn" id="clearBtn">清空表格</button>
+        <button class="finish-btn" id="finishBtn">点货结束</button>
+        <button class="export-btn" id="exportBtn">导出结果</button>
+    </div>
+
+    <!-- 扫码摄像头容器 -->
+    <div id="qrScannerContainer">
+        <div id="qrScanner"></div>
+        <button id="closeScannerBtn">关闭摄像头</button>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://unpkg.com/html5-qrcode@2.3.4/html5-qrcode.min.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const fileInput = document.getElementById('fileInput');
+            const importBtn = document.getElementById('importBtn');
+            const addRowBtn = document.getElementById('addRowBtn');
+            const clearBtn = document.getElementById('clearBtn');
+            const finishBtn = document.getElementById('finishBtn');
+            const exportBtn = document.getElementById('exportBtn');
+            const batchDeleteBtn = document.getElementById('batchDeleteBtn');
+            const selectAll = document.getElementById('selectAll');
+            const scanInput = document.querySelector('.scan-input');
+            const tableBody = document.querySelector('#skuTable tbody');
+            const toast = document.getElementById('toast');
+            const cameraScanBtn = document.getElementById('cameraScanBtn');
+            const qrScannerContainer = document.getElementById('qrScannerContainer');
+            const closeScannerBtn = document.getElementById('closeScannerBtn');
+            let html5QrCode;
+
+            // 初始化时从本地存储加载数据
+            loadFromLocalStorage();
+
+            // 显示提示消息
+            function showToast(message, isError = false) {
+                toast.textContent = message;
+                toast.style.backgroundColor = isError ? '#f44336' : '#4CAF50';
+                toast.style.opacity = 1;
+                setTimeout(() => {
+                    toast.style.opacity = 0;
+                }, 3000);
+            }
+
+            // 保存数据到本地存储
+            function saveToLocalStorage() {
+                const rows = tableBody.querySelectorAll('tr');
+                const data = [];
+                
+                rows.forEach(row => {
+                    const sku = row.cells[2].textContent;
+                    const quantity = row.cells[3].textContent;
+                    const scanned = row.cells[4].textContent;
+                    data.push({ sku, quantity, scanned });
+                });
+                
+                localStorage.setItem('skuData', JSON.stringify(data));
+            }
+
+            // 从本地存储加载数据
+            function loadFromLocalStorage() {
+                const savedData = localStorage.getItem('skuData');
+                if (savedData) {
+                    try {
+                        const data = JSON.parse(savedData);
+                        tableBody.innerHTML = '';
+                        
+                        data.forEach((item, index) => {
+                            addTableRow(index + 1, item.sku, item.quantity, item.scanned);
+                        });
+                        
+                        showToast('已恢复上次的数据');
+                    } catch (e) {
+                        console.error('加载本地存储数据失败:', e);
+                    }
+                }
+            }
+
+            // 导入Excel文件
+            importBtn.addEventListener('click', function() {
+                fileInput.click();
+            });
+
+            fileInput.addEventListener('change', function(e) {
+                const file = e.target.files[0];
+                if (!file) return;
+
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                    const jsonData = XLSX.utils.sheet_to_json(firstSheet, { header: 1 });
+
+                    // 清空表格
+                    tableBody.innerHTML = '';
+
+                    // 添加数据行
+                    jsonData.forEach((row, index) => {
+                        if (row.length >= 2 && row[0] && row[1]) {
+                            addTableRow(index + 1, row[0], row[1], '0');
+                        }
+                    });
+                    
+                    saveToLocalStorage();
+                    showToast('导入成功');
+                };
+                reader.readAsArrayBuffer(file);
+            });
+
+            // 添加行
+            addRowBtn.addEventListener('click', function() {
+                const rowCount = tableBody.querySelectorAll('tr').length;
+                const newRow = addTableRow(rowCount + 1, '', '', '0');
+                saveToLocalStorage();
+                
+                // 聚焦到新行的SKU单元格
+                const skuCell = newRow.cells[2];
+                focusCell(skuCell);
+            });
+
+            // 清空表格
+            clearBtn.addEventListener('click', function() {
+                if (confirm('确定要清空表格吗？这将删除所有数据！')) {
+                    tableBody.innerHTML = '';
+                    localStorage.removeItem('skuData');
+                    showToast('表格已清空');
+                }
+            });
+
+            // 批量删除
+            batchDeleteBtn.addEventListener('click', function() {
+                const checkedRows = tableBody.querySelectorAll('tr input[type="checkbox"]:checked');
+                if (checkedRows.length === 0) {
+                    showToast('请先选择要删除的行', true);
+                    return;
+                }
+                
+                if (confirm(`确定要删除选中的 ${checkedRows.length} 行吗？`)) {
+                    checkedRows.forEach(checkbox => {
+                        checkbox.closest('tr').remove();
+                    });
+                    updateRowNumbers();
+                    saveToLocalStorage();
+                    showToast(`已删除 ${checkedRows.length} 行`);
+                }
+            });
+
+            // 全选/取消全选
+            selectAll.addEventListener('change', function() {
+                const checkboxes = tableBody.querySelectorAll('input[type="checkbox"]');
+                checkboxes.forEach(checkbox => {
+                    checkbox.checked = selectAll.checked;
+                });
+            });
+
+            // 点货结束
+            finishBtn.addEventListener('click', function() {
+                const rows = tableBody.querySelectorAll('tr');
+                rows.forEach(row => {
+                    const expected = parseInt(row.cells[3].textContent) || 0;
+                    const actual = parseInt(row.cells[4].textContent) || 0;
+                    
+                    // 移除之前的标记
+                    row.cells[3].classList.remove('less', 'more');
+                    row.cells[4].classList.remove('less', 'more');
+                    
+                    if (actual < expected) {
+                        row.cells[3].classList.add('less');
+                        row.cells[4].classList.add('less');
+                    } else if (actual > expected) {
+                        row.cells[3].classList.add('more');
+                        row.cells[4].classList.add('more');
+                    }
+                });
+                showToast('点货完成');
+            });
+
+            // 导出结果
+            exportBtn.addEventListener('click', function() {
+                const rows = tableBody.querySelectorAll('tr');
+                if (rows.length === 0) {
+                    showToast('没有数据可导出', true);
+                    return;
+                }
+                
+                // 创建工作簿
+                const wb = XLSX.utils.book_new();
+                
+                // 准备数据
+                const data = [['序号', 'SKU代码', '数量', '实际扫描数量']];
+                
+                // 添加数据
+                rows.forEach(row => {
+                    const index = row.cells[1].textContent;
+                    const sku = row.cells[2].textContent;
+                    const quantity = parseInt(row.cells[3].textContent) || 0;
+                    const scanned = parseInt(row.cells[4].textContent) || 0;
+                    data.push([index, sku, quantity, scanned]);
+                });
+                
+                // 创建工作表
+                const ws = XLSX.utils.aoa_to_sheet(data);
+                
+                // 设置列宽
+                if (!ws['!cols']) ws['!cols'] = [];
+                ws['!cols'][0] = { wch: 5 };  // 序号列宽
+                ws['!cols'][1] = { wch: 20 }; // SKU列宽
+                ws['!cols'][2] = { wch: 5 };  // 数量列宽
+                ws['!cols'][3] = { wch: 5 };  // 实际数量列宽
+                
+                // 添加条件格式
+                const range = XLSX.utils.decode_range(ws['!ref']);
+                for (let R = range.s.r + 1; R <= range.e.r; ++R) {
+                    const expected = XLSX.utils.encode_cell({r:R, c:2});
+                    const actual = XLSX.utils.encode_cell({r:R, c:3});
+                    
+                    // 获取单元格值
+                    const expectedVal = ws[expected] ? ws[expected].v : 0;
+                    const actualVal = ws[actual] ? ws[actual].v : 0;
+                    
+                    // 设置条件格式
+                    if (actualVal < expectedVal) {
+                        if (!ws[actual]) ws[actual] = {};
+                        ws[actual].s = { fill: { patternType: 'solid', fgColor: { rgb: 'FFFFCCCC' } } };
+                    } else if (actualVal > expectedVal) {
+                        if (!ws[actual]) ws[actual] = {};
+                        ws[actual].s = { fill: { patternType: 'solid', fgColor: { rgb: 'FFCCFFCC' } } };
+                    }
+                }
+                
+                // 添加到工作簿
+                XLSX.utils.book_append_sheet(wb, ws, "点货结果");
+                
+                // 导出文件
+                XLSX.writeFile(wb, "点货结果.xlsx");
+                showToast('导出成功');
+            });
+
+            // 扫码输入
+            scanInput.addEventListener('change', function() {
+                const sku = this.value.trim();
+                if (!sku) return;
+                
+                processScannedCode(sku);
+                this.value = '';
+                this.focus();
+            });
+
+            // 摄像头扫码功能
+            cameraScanBtn.addEventListener('click', startCameraScan);
+            closeScannerBtn.addEventListener('click', stopCameraScan);
+
+            function startCameraScan() {
+                qrScannerContainer.style.display = 'flex';
+                
+                // 配置支持Code 128条码
+                const formatsToSupport = [
+                    Html5QrcodeSupportedFormats.CODE_128,
+                    Html5QrcodeSupportedFormats.EAN_13,
+                    Html5QrcodeSupportedFormats.EAN_8,
+                    Html5QrcodeSupportedFormats.UPC_A,
+                    Html5QrcodeSupportedFormats.UPC_E,
+                    Html5QrcodeSupportedFormats.QR_CODE
+                ];
+                
+                html5QrCode = new Html5Qrcode("qrScanner");
+                const qrCodeSuccessCallback = (decodedText, decodedResult) => {
+                    processScannedCode(decodedText);
+                    stopCameraScan();
+                };
+                
+                const config = { 
+                    fps: 10, 
+                    qrbox: { width: 250, height: 100 }, // 更适合条码的长方形区域
+                    formatsToSupport: formatsToSupport,
+                    experimentalFeatures: {
+                        useBarCodeDetectorIfSupported: true
+                    }
+                };
+                
+                html5QrCode.start(
+                    { facingMode: "environment" },
+                    config,
+                    qrCodeSuccessCallback
+                ).catch(err => {
+                    console.error("无法启动摄像头:", err);
+                    showToast("无法访问摄像头: " + err.message, true);
+                    qrScannerContainer.style.display = 'none';
+                });
+            }
+
+            function stopCameraScan() {
+                if (html5QrCode && html5QrCode.isScanning) {
+                    html5QrCode.stop().then(() => {
+                        console.log("摄像头已关闭");
+                        qrScannerContainer.style.display = 'none';
+                    }).catch(err => {
+                        console.error("关闭摄像头时出错:", err);
+                        qrScannerContainer.style.display = 'none';
+                    });
+                } else {
+                    qrScannerContainer.style.display = 'none';
+                }
+            }
+
+            // 处理扫描到的条码
+            function processScannedCode(code) {
+                let found = false;
+                const rows = tableBody.querySelectorAll('tr');
+                
+                for (let row of rows) {
+                    if (row.cells[2].textContent === code) {
+                        const scannedCell = row.cells[4];
+                        let count = parseInt(scannedCell.textContent) || 0;
+                        scannedCell.textContent = count + 1;
+                        found = true;
+                        saveToLocalStorage();
+                        
+                        // 高亮显示扫描到的行
+                        row.style.animation = 'highlight 1s';
+                        setTimeout(() => {
+                            row.style.animation = '';
+                        }, 1000);
+                        
+                        showToast(`已扫描SKU: ${code}`);
+                        break;
+                    }
+                }
+                
+                if (!found) {
+                    showToast("SKU有误，入仓单中没有该SKU: " + code, true);
+                }
+            }
+
+            // 聚焦到单元格
+            function focusCell(cell) {
+                const range = document.createRange();
+                range.selectNodeContents(cell);
+                const selection = window.getSelection();
+                selection.removeAllRanges();
+                selection.addRange(range);
+                cell.focus();
+            }
+
+            // 添加表格行
+            function addTableRow(index, sku, quantity, scanned = '0') {
+                const row = tableBody.insertRow();
+                
+                // 复选框单元格
+                const checkboxCell = row.insertCell(0);
+                checkboxCell.className = 'checkbox-cell';
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkboxCell.appendChild(checkbox);
+                
+                // 序号单元格
+                const indexCell = row.insertCell(1);
+                indexCell.textContent = index;
+                
+                // SKU单元格
+                const skuCell = row.insertCell(2);
+                skuCell.contentEditable = true;
+                skuCell.textContent = sku;
+                skuCell.addEventListener('blur', saveToLocalStorage);
+                skuCell.addEventListener('keydown', function(e) {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const quantityCell = row.cells[3];
+                        focusCell(quantityCell);
+                    }
+                });
+                
+                // 数量单元格
+                const quantityCell = row.insertCell(3);
+                quantityCell.contentEditable = true;
+                quantityCell.textContent = quantity;
+                quantityCell.addEventListener('blur', function() {
+                    if (isNaN(this.textContent)) {
+                        this.classList.add('error');
+                        showToast('请输入有效的数字', true);
+                    } else {
+                        this.classList.remove('error');
+                        saveToLocalStorage();
+                    }
+                });
+                quantityCell.addEventListener('keydown', function(e) {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const scannedCell = row.cells[4];
+                        focusCell(scannedCell);
+                    }
+                });
+                
+                // 实际扫描数量单元格
+                const scannedCell = row.insertCell(4);
+                scannedCell.contentEditable = true;
+                scannedCell.textContent = scanned;
+                scannedCell.addEventListener('blur', function() {
+                    if (isNaN(this.textContent)) {
+                        this.classList.add('error');
+                        showToast('请输入有效的数字', true);
+                    } else {
+                        this.classList.remove('error');
+                        saveToLocalStorage();
+                    }
+                });
+                scannedCell.addEventListener('keydown', function(e) {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const nextRow = row.nextSibling;
+                        if (nextRow) {
+                            const nextSkuCell = nextRow.cells[2];
+                            focusCell(nextSkuCell);
+                        } else {
+                            // 没有下一行则添加新行
+                            const newRow = addTableRow(tableBody.querySelectorAll('tr').length + 1, '', '', '0');
+                            const newSkuCell = newRow.cells[2];
+                            focusCell(newSkuCell);
+                        }
+                    }
+                });
+                
+                // 操作单元格
+                const actionCell = row.insertCell(5);
+                const deleteBtn = document.createElement('button');
+                deleteBtn.className = 'delete-row-btn';
+                deleteBtn.textContent = '删除';
+                deleteBtn.addEventListener('click', function() {
+                    row.remove();
+                    updateRowNumbers();
+                    saveToLocalStorage();
+                    showToast('已删除一行');
+                });
+                actionCell.appendChild(deleteBtn);
+                
+                return row;
+            }
+
+            // 更新行号
+            function updateRowNumbers() {
+                const rows = tableBody.querySelectorAll('tr');
+                rows.forEach((row, index) => {
+                    row.cells[1].textContent = index + 1;
+                });
+            }
+
+            // 添加高亮动画样式
+            const style = document.createElement('style');
+            style.textContent = `
+                @keyframes highlight {
+                    0% { background-color: #ffff99; }
+                    100% { background-color: transparent; }
+                }
+            `;
+            document.head.appendChild(style);
+        });
+    </script>
+</body>
+</html>
